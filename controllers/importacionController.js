@@ -22,13 +22,11 @@ exports.descargarPlantillaPersonal = async (req, res) => {
             { header: 'Departamento', key: 'depto', width: 20 },
             { header: 'Provincia', key: 'prov', width: 35 },
             { header: 'Municipio', key: 'mpio', width: 35 },
-            { header: 'Área Censal', key: 'area', width: 15, style: { numFmt: '@' } },
+            { header: 'Área Censal', key: 'area', width: 10, style: { numFmt: '@' } },
         ];
 
-        worksheet.getRow(1).eachCell((cell) => {
-            cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2D5A31' } };
-        });
+        worksheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+        worksheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2D5A31' } };
 
         res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         res.setHeader('Content-Disposition', 'attachment; filename=formato_personal.xlsx');
@@ -158,13 +156,11 @@ exports.descargarPlantillaBrigadas = async (req, res) => {
             { header: 'Departamento', key: 'depto', width: 20 },
             { header: 'Provincia', key: 'prov', width: 35 },
             { header: 'Municipio', key: 'mpio', width: 35 },
-            { header: 'Área Censal', key: 'area', width: 15, style: { numFmt: '@' } }
+            { header: 'Área Censal', key: 'area', width: 10, style: { numFmt: '@' } }
         ];
 
-        worksheet.getRow(1).eachCell((cell) => {
-            cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2D5A31' } };
-        });
+        worksheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+        worksheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2D5A31' } };
 
         res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         res.setHeader('Content-Disposition', 'attachment; filename=formato_brigada.xlsx');

@@ -96,8 +96,8 @@ exports.crearBrigada = async (req, res) => {
 
     try {
         const countQuery = `
-            SELECT COALESCE(MAX(id_brigada), 0) + 1 as siguiente_nro
-            FROM ope_brigada
+            SELECT COALESCE(MAX(id_brigada), 0) + 1 as siguiente_nro 
+            FROM ope_brigada 
             WHERE id_departamento = $1
         `;
 
@@ -112,18 +112,18 @@ exports.crearBrigada = async (req, res) => {
 
         const insertQuery = `
             INSERT INTO ope_brigada (
-                id_departamento,
-                id_proyecto,
-                codigo_brigada,
-                estado,
-                usucre,
+                id_departamento, 
+                id_proyecto, 
+                codigo_brigada, 
+                estado, 
+                usucre, 
                 feccre,
                 cod_mpio,
                 areacensal_ca,
                 cod_prov
-            )
-            VALUES ($1, 17, $2, 'CREADO', $3, NOW(), $4, $5, $6)
-                RETURNING id_brigada, codigo_brigada;
+            ) 
+            VALUES ($1, 17, $2, 'CREADO', $3, NOW(), $4, $5, $6) 
+            RETURNING id_brigada, codigo_brigada;
         `;
 
         const values = [
@@ -220,8 +220,8 @@ exports.getPersonalPorBrigada = async (req, res) => {
 
     try {
         const brigadaQuery = `
-            SELECT id_departamento, cod_prov, cod_mpio, areacensal_ca
-            FROM ope_brigada
+            SELECT id_departamento, cod_prov, cod_mpio, areacensal_ca 
+            FROM ope_brigada 
             WHERE codigo_brigada = $1
         `;
         const brigadaRes = await pool.query(brigadaQuery, [codigo_brigada]);
@@ -235,7 +235,7 @@ exports.getPersonalPorBrigada = async (req, res) => {
         const query = `
             SELECT p.id_persona, p.nombre, p.paterno, p.materno, p.carnet, p.expedicion, p.cargo_actual
             FROM seg_persona p
-                     LEFT JOIN seg_usuario u ON p.id_persona = u.id_persona AND u.estado = 'ACTIVO'
+            LEFT JOIN seg_usuario u ON p.id_persona = u.id_persona AND u.estado = 'ACTIVO'
             WHERE p.id_departamento = $1
               AND p.id_provincia = $2
               AND p.id_municipio = $3
@@ -269,7 +269,7 @@ exports.getRolesBrigada = async (req, res) => {
             SELECT id_rol, descripcion, sigla
             FROM seg_rol
             WHERE id_rol = ANY($1::int[]) AND (estado = 'ELABORADO' OR estado = 'ACTIVO')
-            ORDER BY descripcion DESC;
+            ORDER BY descripcion DESC; 
         `;
 
         const result = await pool.query(query, [rolesEnv]);
@@ -302,9 +302,9 @@ exports.asignarPersonalBrigada = async (req, res) => {
                     id_departamento, login, password, id_persona, fecha_vigente,
                     estado, usucre, feccre, id_rol, id_brigada
                 ) VALUES (
-                             $1, $2, $3, $4, NOW() + INTERVAL '1 year',
-                             'ACTIVO', $5, NOW(), $6, $7
-                         ) RETURNING id_usuario;
+                    $1, $2, $3, $4, NOW() + INTERVAL '1 year',
+                    'ACTIVO', $5, NOW(), $6, $7
+                ) RETURNING id_usuario;
             `;
             const resultUser = await client.query(insertUsuarioQuery, [
                 id_departamento, p.login, hashedPassword, p.id_persona,
@@ -349,19 +349,19 @@ exports.getPersonalAsignado = async (req, res) => {
 
     try {
         const query = `
-            SELECT
+            SELECT 
                 p.nombre, p.paterno, p.materno, p.carnet, p.expedicion, p.cargo_actual,
-                u.estado AS estadoasig,
-                u.feccre AS fecha_alta,
+                u.estado AS estadoasig, 
+                u.feccre AS fecha_alta, 
                 CASE WHEN u.estado = 'INACTIVO' THEN u.fecmod ELSE NULL END AS fecha_inactivo,
                 r.descripcion AS rol,
                 u.login AS usuario
             FROM seg_usuario u
-                     INNER JOIN seg_persona p ON u.id_persona = p.id_persona
-                     LEFT JOIN seg_rol r ON u.id_rol = r.id_rol
+            INNER JOIN seg_persona p ON u.id_persona = p.id_persona
+            LEFT JOIN seg_rol r ON u.id_rol = r.id_rol
             WHERE u.id_brigada = $1 AND u.estado IN ('ACTIVO', 'INACTIVO')
-            ORDER BY
-                CASE WHEN r.id_rol = 36 THEN 1 ELSE 2 END,
+            ORDER BY 
+                CASE WHEN r.id_rol = 36 THEN 1 ELSE 2 END, 
                 p.paterno, p.materno;
         `;
 
@@ -378,8 +378,8 @@ exports.getPersonalParaEdicion = async (req, res) => {
 
     try {
         const brigadaQuery = `
-            SELECT id_departamento, cod_prov, cod_mpio, areacensal_ca
-            FROM ope_brigada
+            SELECT id_departamento, cod_prov, cod_mpio, areacensal_ca 
+            FROM ope_brigada 
             WHERE id_brigada = $1
         `;
         const brigadaRes = await pool.query(brigadaQuery, [id_brigada]);
@@ -400,19 +400,19 @@ exports.getPersonalParaEdicion = async (req, res) => {
                 SELECT p.id_persona, p.nombre, p.paterno, p.materno, p.carnet, p.expedicion, p.cargo_actual,
                        true as is_assigned, u.login, u.id_rol, u.id_usuario
                 FROM seg_usuario u
-                         JOIN seg_persona p ON u.id_persona = p.id_persona
+                JOIN seg_persona p ON u.id_persona = p.id_persona
                 WHERE u.id_brigada = $1 AND u.estado = 'ACTIVO'
             ),
-                 available AS (
-                     SELECT p.id_persona, p.nombre, p.paterno, p.materno, p.carnet, p.expedicion, p.cargo_actual,
-                            false as is_assigned, null as login, null::int as id_rol, null::int as id_usuario
-                     FROM seg_persona p
-                              LEFT JOIN seg_usuario u ON p.id_persona = u.id_persona AND u.estado = 'ACTIVO'
-                     WHERE p.id_departamento = $2 AND p.id_provincia = $3 AND p.id_municipio = $4 AND p.id_area_censal = $5
-                       AND (u.id_usuario IS NULL OR u.estado = 'REMOVIDO')
-                       AND p.estado IN ('ELABORADO', 'ACTIVO')
-                       AND p.id_persona NOT IN (SELECT id_persona FROM assigned)
-                 )
+            available AS (
+                SELECT p.id_persona, p.nombre, p.paterno, p.materno, p.carnet, p.expedicion, p.cargo_actual,
+                       false as is_assigned, null as login, null::int as id_rol, null::int as id_usuario
+                FROM seg_persona p
+                LEFT JOIN seg_usuario u ON p.id_persona = u.id_persona AND u.estado = 'ACTIVO'
+                WHERE p.id_departamento = $2 AND p.id_provincia = $3 AND p.id_municipio = $4 AND p.id_area_censal = $5
+                  AND (u.id_usuario IS NULL OR u.estado = 'REMOVIDO')
+                  AND p.estado IN ('ELABORADO', 'ACTIVO')
+                  AND p.id_persona NOT IN (SELECT id_persona FROM assigned)
+            )
             SELECT * FROM assigned
             UNION ALL
             SELECT * FROM available
@@ -433,7 +433,7 @@ exports.getHistorialBrigada = async (req, res) => {
 
     try {
         const query = `
-            SELECT
+            SELECT 
                 p.nombre, p.paterno, p.materno, p.carnet,
                 r.descripcion AS rol,
                 h.estado,
@@ -442,10 +442,10 @@ exports.getHistorialBrigada = async (req, res) => {
                 h.usucre AS responsable_asignacion,
                 h.usumod AS responsable_modificacion
             FROM monitoreo.seg_usuario_historial h
-                     INNER JOIN seg_persona p ON h.id_persona = p.id_persona
-                     LEFT JOIN seg_rol r ON h.id_rol = r.id_rol
+            INNER JOIN seg_persona p ON h.id_persona = p.id_persona
+            LEFT JOIN seg_rol r ON h.id_rol = r.id_rol
             WHERE h.id_brigada = $1
-            ORDER BY h.fecha_registro_historial DESC;
+            ORDER BY h.fecha_registro_historial DESC; 
         `;
 
         const result = await pool.query(query, [id_brigada]);
@@ -470,6 +470,7 @@ exports.editarPersonalBrigada = async (req, res) => {
         for (const p of personal) {
 
             if (p.action === 'NUEVO') {
+                // si la persona ya tiene un historial en seg_usuario es decir si fue removido antes
                 const checkUser = await client.query(`SELECT id_usuario FROM seg_usuario WHERE id_persona = $1`, [p.id_persona]);
 
                 const salt = await bcrypt.genSalt(8);
@@ -477,13 +478,15 @@ exports.editarPersonalBrigada = async (req, res) => {
                 let id_user;
 
                 if (checkUser.rowCount > 0) {
+                    // para evitar el error de "login ya existe" reutilizar su registro
                     id_user = checkUser.rows[0].id_usuario;
                     await client.query(`
-                        UPDATE seg_usuario
-                        SET estado = 'ACTIVO', login = $1, password = $2, id_rol = $3, id_brigada = $4, usumod = $5, fecmod = NOW()
+                        UPDATE seg_usuario 
+                        SET estado = 'ACTIVO', login = $1, password = $2, id_rol = $3, id_brigada = $4, usumod = $5, fecmod = NOW() 
                         WHERE id_usuario = $6
                     `, [p.login, hashedPassword, p.id_rol, id_brigada, usucre, id_user]);
                 } else {
+                    // nuevo insert
                     const resUser = await client.query(`
                         INSERT INTO seg_usuario (id_departamento, login, password, id_persona, fecha_vigente, estado, usucre, feccre, id_rol, id_brigada)
                         VALUES ($1, $2, $3, $4, NOW() + INTERVAL '1 year', 'ACTIVO', $5, NOW(), $6, $7) RETURNING id_usuario;
@@ -525,11 +528,13 @@ exports.editarPersonalBrigada = async (req, res) => {
                     }
                     await client.query(`UPDATE seg_persona SET id_rol = $1, usumod = $2, fecmod = NOW() WHERE id_persona = $3`, [p.id_rol, usucre, p.id_persona]);
                 }
+                // si no hubo cambios, lo ignoramos
             }
         }
 
         await client.query('COMMIT');
         res.status(200).json({ mensaje: 'Personal de brigada editado correctamente' });
+
     } catch (error) {
         await client.query('ROLLBACK');
         console.error('Error al editar:', error);
@@ -547,14 +552,12 @@ exports.getMunicipiosPorDepto = async (req, res) => {
         const query = `
             SELECT id,
                    mpio AS nombre_mpio,
-                   cod_prov AS codigo_prov, 
                    cod_depto AS codigo_depto,
                    cod_mpio AS codigo_mpio
             FROM cartografia.vw_ca_municipios_ds_5050
             WHERE CAST(cod_depto AS INTEGER) = $1
             ORDER BY codigo_depto, cod_prov, codigo_mpio;
         `;
-
         const result = await pool.query(query, [parseInt(cod_depto, 10)]);
         res.json(result.rows);
     } catch (error) {

@@ -1,13 +1,31 @@
 const pool = require('../config/db');
 const ExcelJS = require('exceljs');
 
-const obtenerDataReporte = async (id_departamento, cod_prov, cod_mpio) => {
+const obtenerDataReporte = async (id_departamento, cod_mpio) => {
     let query = `
+        WITH brigadas_extraidas AS (
+            SELECT
+                b.id_brigada,
+                b.codigo_brigada,
+                b.id_departamento,
+                b.areacensal_ca, 
+                SPLIT_PART(b.codigo_brigada, '-', 2) AS codigo_div
+            FROM ope_brigada b
+            WHERE b.id_proyecto = 17 AND b.estado IN ('CREADO', 'ASIGNADO')
+        ),
+             brigadas_codigos AS (
+                 SELECT
+                     *,
+                     SPLIT_PART(codigo_div, '/', 1) AS p_depto,
+                     SPLIT_PART(codigo_div, '/', 2) AS p_prov,
+                     SPLIT_PART(codigo_div, '/', 3) AS p_mpio
+                 FROM brigadas_extraidas
+             )
         SELECT
             d.depto AS departamento,
             m.mpio AS municipio,
-            b.areacensal_ca,
-            b.codigo_brigada,
+            bc.areacensal_ca,
+            bc.codigo_brigada,
             per.nombre || ' ' || COALESCE(per.paterno, '') || ' ' || COALESCE(per.materno, '') AS nombre_completo,
             r.descripcion AS rol,
             per.carnet,
@@ -15,57 +33,44 @@ const obtenerDataReporte = async (id_departamento, cod_prov, cod_mpio) => {
             u.fecmod AS fecha_baja,
             u.estado
         FROM seg_usuario u
-        INNER JOIN seg_persona per ON u.id_persona = per.id_persona
-        INNER JOIN ope_brigada b ON u.id_brigada = b.id_brigada
-        LEFT JOIN seg_rol r ON u.id_rol = r.id_rol
+                 INNER JOIN seg_persona per ON u.id_persona = per.id_persona
+                 INNER JOIN brigadas_codigos bc ON u.id_brigada = bc.id_brigada
+                 LEFT JOIN seg_rol r ON u.id_rol = r.id_rol
+                 LEFT JOIN cartografia.vw_ca_lim_depto d ON d.id = bc.id_departamento
+                 LEFT JOIN cartografia.vw_ca_lim_prov p_cat
+                           ON p_cat.cod_depto = d.cod_depto AND p_cat.cod_prov IN (bc.p_depto || bc.p_prov, bc.p_prov)
+                 LEFT JOIN cartografia.vw_ca_municipios_ds_5050 m
+                           ON m.cod_depto = d.cod_depto AND m.cod_prov = p_cat.cod_prov AND m.cod_mpio IN (bc.p_depto || bc.p_prov || bc.p_mpio, bc.p_mpio)
         
-        LEFT JOIN cartografia.vw_ca_lim_depto d 
-               ON d.id = b.id_departamento
-               
-        LEFT JOIN cartografia.vw_ca_lim_prov p_cat
-               ON p_cat.cod_depto = d.cod_depto 
-              AND p_cat.cod_prov IN (d.cod_depto || b.cod_prov, b.cod_prov)
-              
-        LEFT JOIN cartografia.vw_ca_municipios_ds_5050 m
-               ON m.cod_depto = d.cod_depto 
-              AND m.cod_prov = p_cat.cod_prov 
-              AND m.cod_mpio IN (d.cod_depto || b.cod_prov || b.cod_mpio, b.cod_mpio)
-        
-        WHERE b.id_proyecto = 17 
-          AND b.estado IN ('CREADO', 'ASIGNADO')
-          AND u.estado IN ('ACTIVO', 'ASIGNADO', 'INACTIVO', 'REMOVIDO')
+        WHERE u.estado IN ('ACTIVO', 'ASIGNADO', 'INACTIVO', 'REMOVIDO')
     `;
 
     const params = [];
     let paramCount = 1;
 
     if (id_departamento) {
-        query += ` AND b.id_departamento = $${paramCount}`;
+        query += ` AND d.id = $${paramCount}`;
         params.push(id_departamento);
         paramCount++;
     }
-
-    if (cod_prov && cod_mpio) {
-        query += ` AND b.cod_prov = $${paramCount}`;
-        params.push(cod_prov);
-        paramCount++;
-
-        query += ` AND b.cod_mpio = $${paramCount}`;
+    if (cod_mpio) {
+        query += ` AND m.cod_mpio = $${paramCount}`;
         params.push(cod_mpio);
         paramCount++;
     }
 
-    query += ` ORDER BY d.depto, m.mpio, b.codigo_brigada, r.id_rol DESC`;
+    query += ` ORDER BY d.depto, m.mpio, bc.codigo_brigada, r.id_rol DESC`;
 
     const result = await pool.query(query, params);
 
     return result.rows.map((row, index) => {
+        // const formatDate = (date) => date ? new Date(date).toISOString().split('T')[0] : '';
+
         const formatDate = (date) => {
             if (!date) return '';
-
             const d = new Date(date);
-            const dia = String(d.getDate()).padStart(2, '0');
-            const mes = String(d.getMonth() + 1).padStart(2, '0');
+            const dia = d.getDate();
+            const mes = d.getMonth() + 1;
             const anio = d.getFullYear();
 
             return `${dia}/${mes}/${anio}`;
@@ -93,9 +98,8 @@ const obtenerDataReporte = async (id_departamento, cod_prov, cod_mpio) => {
 
 exports.getReportePersonalTabla = async (req, res) => {
     try {
-        const { id_departamento, cod_prov, cod_mpio } = req.query;
-        const data = await obtenerDataReporte(id_departamento, cod_prov, cod_mpio);
-
+        const { id_departamento, cod_mpio } = req.query;
+        const data = await obtenerDataReporte(id_departamento, cod_mpio);
         res.json(data);
     } catch (error) {
         console.error('Error generando reporte tabla:', error);
@@ -105,8 +109,8 @@ exports.getReportePersonalTabla = async (req, res) => {
 
 exports.descargarReporteExcel = async (req, res) => {
     try {
-        const { id_departamento, cod_prov, cod_mpio } = req.query;
-        const data = await obtenerDataReporte(id_departamento, cod_prov, cod_mpio);
+        const { id_departamento, cod_mpio } = req.query;
+        const data = await obtenerDataReporte(id_departamento, cod_mpio);
 
         const workbook = new ExcelJS.Workbook();
         const worksheet = workbook.addWorksheet('Personal Censal');

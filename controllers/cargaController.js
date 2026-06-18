@@ -11,7 +11,7 @@ exports.getMunicipiosFilterDepto = async (req, res) => {
                    cod_prov AS codigo_prov,
                    cod_mpio AS codigo_mpio,
                    concat(cod_depto,cod_prov,cod_mpio) as con_mpio
-            FROM cartografia.vwm_ca_municipios_ds_5050
+            FROM cartografia.vw_ca_municipios_ds_5050
             WHERE cod_depto = $1
             ORDER BY cod_mpio;
         `;
@@ -114,7 +114,7 @@ exports.getSectorCensalGeom = async (req, res) => {
                 FROM cat_upm cu
                 JOIN public.ope_asignacion opa 
                 ON cu.id_upm = opa.id_upm
-                WHERE cu.codigo = sec.sec_unico_ca and opa.estadoasig='ASIGNADO'
+                WHERE cu.codigo = sec.sec_unico_ca and  opa.estado and opa.estadoasig='ASIGNADO'
              ) THEN 1
             ELSE 0
         END AS asignado
