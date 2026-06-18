@@ -149,41 +149,53 @@ exports.crearBrigada = async (req, res) => {
 };
 
 exports.getBrigadas = async (req, res) => {
+    const page = parseInt(req.query.page) || 1;
+    const limit = parseInt(req.query.limit) || 10;
+    const search = req.query.search || '';
+    const offset = (page - 1) * limit;
+
     try {
+        let whereClause = `WHERE b.id_proyecto = 17 AND b.estado IN ('CREADO', 'ASIGNADO')`;
+        let queryParams = [];
+
+        if (search) {
+            whereClause += ` AND (b.codigo_brigada ILIKE $1 OR m.mpio ILIKE $1 OR b.estado ILIKE $1)`;
+            queryParams.push(`%${search}%`);
+        }
+
+        const countQuery = `
+            SELECT COUNT(*)
+            FROM ope_brigada b
+            LEFT JOIN cartografia.vw_ca_lim_depto d ON d.id = b.id_departamento
+            LEFT JOIN cartografia.vw_ca_lim_prov p ON p.cod_depto = d.cod_depto AND p.cod_prov IN (d.cod_depto || b.cod_prov, b.cod_prov)
+            LEFT JOIN cartografia.vw_ca_municipios_ds_5050 m ON m.cod_depto = d.cod_depto AND m.cod_prov = p.cod_prov AND m.cod_mpio IN (d.cod_depto || b.cod_prov || b.cod_mpio, b.cod_mpio)
+            ${whereClause}
+        `;
+
+        const countResult = await pool.query(countQuery, queryParams);
+        const totalItems = parseInt(countResult.rows[0].count, 10);
+
         const query = `
             SELECT
-                b.id_brigada,
-                b.codigo_brigada,
-                b.estado,
-                b.id_departamento,
-                d.depto AS departamento,
-                p.prov AS provincia,
-                m.mpio AS municipio,
+                b.id_brigada, b.codigo_brigada, b.estado, b.id_departamento,
+                d.depto AS departamento, p.prov AS provincia, m.mpio AS municipio,
                 b.areacensal_ca,
                 EXISTS (
                     SELECT 1 FROM monitoreo.seg_usuario_historial h
                     WHERE h.id_brigada = b.id_brigada AND h.tipo_accion IN ('UPDATE', 'DELETE')
                 ) AS tiene_modificaciones
             FROM ope_brigada b
-
-                     LEFT JOIN cartografia.vw_ca_lim_depto d
-                               ON d.id = b.id_departamento
-
-                     LEFT JOIN cartografia.vw_ca_lim_prov p
-                               ON p.cod_depto = d.cod_depto
-                                   AND p.cod_prov IN (d.cod_depto || b.cod_prov, b.cod_prov)
-
-                     LEFT JOIN cartografia.vw_ca_municipios_ds_5050 m
-                               ON m.cod_depto = d.cod_depto
-                                   AND m.cod_prov = p.cod_prov
-                                   AND m.cod_mpio IN (d.cod_depto || b.cod_prov || b.cod_mpio, b.cod_mpio)
-
-            WHERE b.id_proyecto = 17 AND b.estado IN ('CREADO', 'ASIGNADO')
-            ORDER BY
-                b.feccre DESC;
+            LEFT JOIN cartografia.vw_ca_lim_depto d ON d.id = b.id_departamento
+            LEFT JOIN cartografia.vw_ca_lim_prov p ON p.cod_depto = d.cod_depto AND p.cod_prov IN (d.cod_depto || b.cod_prov, b.cod_prov)
+            LEFT JOIN cartografia.vw_ca_municipios_ds_5050 m ON m.cod_depto = d.cod_depto AND m.cod_prov = p.cod_prov AND m.cod_mpio IN (d.cod_depto || b.cod_prov || b.cod_mpio, b.cod_mpio)
+            ${whereClause}
+            ORDER BY b.feccre DESC
+            LIMIT $${queryParams.length + 1} OFFSET $${queryParams.length + 2};
         `;
 
-        const result = await pool.query(query);
+        queryParams.push(limit, offset);
+
+        const result = await pool.query(query, queryParams);
 
         const brigadas = result.rows.map(b => ({
             ...b,
@@ -191,7 +203,12 @@ exports.getBrigadas = async (req, res) => {
             jefe: 'Por definir'
         }));
 
-        res.json(brigadas);
+        res.json({
+            data: brigadas,
+            total: totalItems,
+            page: page,
+            totalPages: Math.ceil(totalItems / limit)
+        });
     } catch (error) {
         console.error('Error al listar brigadas:', error);
         res.status(500).json({ error: 'Error interno al listar brigadas' });
@@ -279,28 +296,19 @@ exports.asignarPersonalBrigada = async (req, res) => {
         for (const p of personal) {
             const salt = await bcrypt.genSalt(8);
             const hashedPassword = await bcrypt.hash(p.password, salt);
-            const rolesSinAccesoWeb = [34, 35, 36];
-            const tieneAccesoWeb = !rolesSinAccesoWeb.includes(Number(p.id_rol));
 
             const insertUsuarioQuery = `
                 INSERT INTO seg_usuario (
                     id_departamento, login, password, id_persona, fecha_vigente,
-                    estado, usucre, feccre, id_rol, id_brigada, acceso_sistema
+                    estado, usucre, feccre, id_rol, id_brigada
                 ) VALUES (
                              $1, $2, $3, $4, NOW() + INTERVAL '1 year',
-                             'ACTIVO', $5, NOW(), $6, $7, $8
+                             'ACTIVO', $5, NOW(), $6, $7
                          ) RETURNING id_usuario;
             `;
-
             const resultUser = await client.query(insertUsuarioQuery, [
-                id_departamento,
-                p.login,
-                hashedPassword,
-                p.id_persona,
-                usucre,
-                p.id_rol,
-                id_brigada,
-                tieneAccesoWeb
+                id_departamento, p.login, hashedPassword, p.id_persona,
+                usucre, p.id_rol, id_brigada
             ]);
 
             const id_usuario_creado = resultUser.rows[0].id_usuario;
@@ -323,6 +331,7 @@ exports.asignarPersonalBrigada = async (req, res) => {
             mensaje: 'Personal de brigada asignado correctamente',
             asignaciones: asignacionesGeneradas
         });
+
     } catch (error) {
         await client.query('ROLLBACK');
         console.error('Error al realizar la asignación de personal:', error);

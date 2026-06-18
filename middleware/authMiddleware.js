@@ -15,6 +15,7 @@ const verificarToken = (req, res, next) => {
     }
 };
 
+
 const esRol = (rolesPermitidos, mensaje) => {
     return (req, res, next) => {
         if (!req.user || !rolesPermitidos.includes(req.user.id_rol))

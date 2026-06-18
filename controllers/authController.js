@@ -49,7 +49,9 @@ exports.login = async (req, res) => {
         let user = result.rows[0];
 
         if (adExitoso && !user) {
-            const rolPorDefecto = 39;
+            const rolPorDefecto = ROLES_CON_ACCESO[0];
+
+            console.log('rolPorDefecto [0]', rolPorDefecto);
 
             const insertQuery = `
                 INSERT INTO seg_usuario (
@@ -102,10 +104,6 @@ exports.login = async (req, res) => {
             return res.status(403).json({ error: 'Acceso denegado: El usuario se encuentra inactivo.' });
         }
 
-        if (user.acceso_sistema === false) {
-            return res.status(403).json({ error: 'Acceso denegado: Solicita habilitación al administrador, para iniciar sesión.' });
-        }
-
         const token = jwt.sign(
             {
                 id: user.id_usuario,
@@ -142,13 +140,14 @@ exports.getUsuarios = async (req, res) => {
                 u.id_usuario as id, 
                 u.login as username, 
                 '' as email, 
-                CASE WHEN u.password IS NULL THEN 'AD' ELSE 'LOCAL' END as origen_auth,
-                u.acceso_sistema as activo, 
+                CASE WHEN u.password IS NULL THEN 'AD' ELSE 'LOCAL' END as origen_auth, 
+                CASE WHEN u.estado IN ('ACTIVO', 'ELABORADO') THEN true ELSE false END as activo, 
                 u.id_rol as rol_id, 
                 r.descripcion as rol_nombre, 
                 u.feccre as created_at
             FROM seg_usuario u
             LEFT JOIN seg_rol r ON u.id_rol = r.id_rol
+            WHERE r.id_dominio IN (1, 2, 3)
             ORDER BY u.id_usuario DESC
         `;
         const result = await pool.query(query);
@@ -164,7 +163,7 @@ exports.getRoles = async (req, res) => {
         const query = `
             SELECT r.id_rol as id, r.descripcion as nombre, r.sigla as descripcion 
             FROM seg_rol r
-            WHERE r.id_dominio IN (1, 2, 3, 4, 5)
+            WHERE r.id_dominio IN (1, 2, 3)
             ORDER BY id_rol ASC
         `;
         const result = await pool.query(query);
@@ -178,21 +177,21 @@ exports.updateUsuario = async (req, res) => {
     const { id } = req.params;
     const { rol_id, activo } = req.body;
 
+    const nuevoEstado = activo ? 'ACTIVO' : 'INACTIVO';
     const usuMod = req.user ? req.user.username : 'SISTEMA';
 
     try {
         const query = `
             UPDATE seg_usuario 
-            SET id_rol = $1, acceso_sistema = $2, usumod = $3, fecmod = NOW()
+            SET id_rol = $1, estado = $2, usumod = $3, fecmod = NOW()
             WHERE id_usuario = $4 
             RETURNING id_usuario as id, login as username, estado, id_rol
         `;
+        const result = await pool.query(query, [rol_id, nuevoEstado, usuMod, id]);
 
-        const result = await pool.query(query, [rol_id, activo, usuMod, id]);
-
-        if (result.rows.length === 0)
+        if (result.rows.length === 0) {
             return res.status(404).json({ error: 'Usuario no encontrado' });
-
+        }
         res.json({ mensaje: 'Usuario actualizado correctamente', usuario: result.rows[0] });
     } catch (error) {
         console.error(error);
@@ -205,8 +204,9 @@ exports.crearUsuarioAdmin = async (req, res) => {
     const id_rol = req.body.rol_id || 37;
     const usuCre = req.user ? req.user.username : 'ADMIN_LOCAL';
 
-    if (!password)
+    if (!password) {
         return res.status(400).json({ error: 'Los usuarios locales requieren una contraseña obligatoria.' });
+    }
 
     try {
         const password_hash = await bcrypt.hash(password, 10);
@@ -276,8 +276,7 @@ exports.buscarUsuariosAD = (req, res) => {
             return res.status(500).json({ error: 'Error al consultar el Active Directory' });
         }
 
-        if (!users || users.length === 0)
-            return res.json([]);
+        if (!users || users.length === 0) return res.json([]);
 
         const mappedUsers = users.map(u => ({
             username: u.sAMAccountName,

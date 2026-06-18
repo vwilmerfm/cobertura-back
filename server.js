@@ -22,8 +22,6 @@ app.use('/api/reportes', require('./routes/reportesRoutes'));
 
 app.use('/api/asignacion-carga', cargaRoutes);
 
-app.use('/api/public', require('./routes/publicRoutes'));
-
 const PORT = process.env.PORT || 2026;
 
 app.listen(PORT, () => {
